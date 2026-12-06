@@ -70,3 +70,18 @@ app/src/main/java/com/meteojules/
 ## 👤 Auteur
 
 **Jules Luthner** — [JC-LGMS](https://github.com/JC-LGMS)
+
+## Licence
+
+Copyright © 2026 Jean-Cyril Poiraud.
+
+MétéoJules est distribué sous **GNU Affero General Public License v3.0, et rien
+d'autre** — `AGPL-3.0-only`, pas « ou toute version ultérieure » (voir
+`LICENSE`) : usage, modification et redistribution libres, à condition de
+conserver les mentions de copyright et de mettre le code source correspondant à
+disposition — y compris quand le logiciel est proposé en service réseau. Le code
+source est sur ce dépôt.
+
+Un **usage commercial sans les obligations de l'AGPL** (intégration dans un
+produit fermé, service en ligne sans publication des sources) demande une
+**licence commerciale**, délivrée sur demande : voir `LICENSING.md`.

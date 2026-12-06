@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Jean-Cyril Poiraud <jclgms@gmail.com>
+# SPDX-License-Identifier: AGPL-3.0-only
 # Add project specific ProGuard rules here.
 # By default, the flags in this file are appended to rules specified
 # in /app/build.gradle. You can have all rules for your application
