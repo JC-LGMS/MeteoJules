@@ -45,8 +45,16 @@ data class DayNotification(
 object WeatherNotificationScheduler {
 
     const val CHANNEL_ID = "daily_weather"
+    const val EXTRA_SCHEDULED_AT = "scheduled_at"
     private const val REQUEST_CODE = 2001
     private const val NOTIFICATION_ID = 2002
+    private const val RETRY_REQUEST_CODE = 2003
+
+    /** Délai avant de retenter quand la météo n'a pas pu être récupérée. */
+    private const val RETRY_DELAY_MS = 10 * 60 * 1000L
+
+    /** Au-delà, une notification du jour n'a plus d'intérêt : on abandonne la reprise. */
+    private const val RETRY_WINDOW_MS = 2 * 60 * 60 * 1000L
 
     /** Crée (idempotent) le canal de notification. */
     fun createChannel(context: Context) {
@@ -69,20 +77,13 @@ object WeatherNotificationScheduler {
     fun scheduleNext(context: Context) {
         val alarmManager =
             context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pendingIntent = buildPendingIntent(context)
         val next = findNextOccurrence(context)
         if (next == null) {
-            alarmManager.cancel(pendingIntent)
+            alarmManager.cancel(buildPendingIntent(context))
+            alarmManager.cancel(buildRetryPendingIntent(context, 0L))
             return
         }
-        val canExact =
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
-        if (canExact) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pendingIntent)
-        } else {
-            // Pas de permission d'alarme exacte : alarme inexacte (peut être décalée de quelques minutes)
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pendingIntent)
-        }
+        setAlarm(alarmManager, next, buildPendingIntent(context, next))
     }
 
     /** Annule l'alarme programmée. */
@@ -90,10 +91,39 @@ object WeatherNotificationScheduler {
         val alarmManager =
             context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         alarmManager.cancel(buildPendingIntent(context))
+        alarmManager.cancel(buildRetryPendingIntent(context, 0L))
     }
 
-    private fun buildPendingIntent(context: Context): PendingIntent {
+    /**
+     * Reprise après un échec (météo injoignable) : retente une fois dans 10 min,
+     * tant qu'on reste dans la fenêtre de 2 h après l'heure prévue.
+     */
+    fun scheduleRetry(context: Context, scheduledAt: Long) {
+        val now = System.currentTimeMillis()
+        if (scheduledAt <= 0L || now - scheduledAt > RETRY_WINDOW_MS) return
+        val alarmManager =
+            context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        setAlarm(
+            alarmManager,
+            now + RETRY_DELAY_MS,
+            buildRetryPendingIntent(context, scheduledAt)
+        )
+    }
+
+    private fun setAlarm(alarmManager: AlarmManager, at: Long, pendingIntent: PendingIntent) {
+        val canExact =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+        if (canExact) {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pendingIntent)
+        } else {
+            // Pas de permission d'alarme exacte : alarme inexacte (peut être décalée de quelques minutes)
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pendingIntent)
+        }
+    }
+
+    private fun buildPendingIntent(context: Context, scheduledAt: Long? = null): PendingIntent {
         val intent = Intent(context, NotificationReceiver::class.java)
+        if (scheduledAt != null) intent.putExtra(EXTRA_SCHEDULED_AT, scheduledAt)
         return PendingIntent.getBroadcast(
             context,
             REQUEST_CODE,
@@ -101,6 +131,15 @@ object WeatherNotificationScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
+
+    private fun buildRetryPendingIntent(context: Context, scheduledAt: Long): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            RETRY_REQUEST_CODE,
+            Intent(context, NotificationReceiver::class.java)
+                .putExtra(EXTRA_SCHEDULED_AT, scheduledAt),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
     /** Prochain déclenchement (epoch ms) parmi les jours activés, ou null. */
     private fun findNextOccurrence(context: Context): Long? {
@@ -117,22 +156,25 @@ object WeatherNotificationScheduler {
         return null
     }
 
-    /** Récupère la météo des dernières coordonnées et affiche la notification. */
-    fun showNotification(context: Context) {
+    /**
+     * Récupère la météo des dernières coordonnées et affiche la notification.
+     * Renvoie false si la météo n'a pas pu être récupérée (l'appelant peut réessayer).
+     */
+    fun showNotification(context: Context): Boolean {
         createChannel(context)
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !notificationManager.areNotificationsEnabled()
         ) {
-            return
+            return true
         }
 
         val (lat, lon) = context.getLastLocation()
         val weather = runBlocking {
             runCatching { WeatherRepository().fetchWeather(lat, lon) }.getOrNull()
-        } ?: return
-        val current = weather.current_weather ?: return
+        } ?: return false
+        val current = weather.current_weather ?: return false
 
         val temp = current.temperature
         val advice = ClothingAdvice.getAdvice(temp)
@@ -173,6 +215,7 @@ object WeatherNotificationScheduler {
         } catch (_: SecurityException) {
             // Permission POST_NOTIFICATIONS révoquée
         }
+        return true
     }
 
     /** Décode une image URI en petit bitmap (pour la grande icône de notification). */

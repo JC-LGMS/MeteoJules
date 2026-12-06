@@ -13,25 +13,32 @@ import android.content.Intent
 class NotificationReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        val scheduledAt = intent.getLongExtra(WeatherNotificationScheduler.EXTRA_SCHEDULED_AT, 0L)
+        // Reprogramme tout de suite : la chaîne survit même si l'affichage échoue
+        // ou si le processus est tué pendant l'appel réseau.
+        WeatherNotificationScheduler.scheduleNext(context)
         val pendingResult = goAsync()
         Thread {
             try {
-                WeatherNotificationScheduler.showNotification(context)
+                if (!WeatherNotificationScheduler.showNotification(context)) {
+                    WeatherNotificationScheduler.scheduleRetry(context, scheduledAt)
+                }
             } catch (_: Exception) {
                 // Ne jamais crasher depuis un receiver
             } finally {
-                WeatherNotificationScheduler.scheduleNext(context)
                 pendingResult.finish()
             }
         }.start()
     }
 }
 
-/** Reprogramme la notification après un redémarrage de l'appareil. */
+/** Reprogramme la notification après un redémarrage ou une mise à jour de l'app. */
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
+            intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        ) {
             WeatherNotificationScheduler.scheduleNext(context)
         }
     }

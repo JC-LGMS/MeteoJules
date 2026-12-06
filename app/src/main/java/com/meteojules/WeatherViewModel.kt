@@ -246,6 +246,9 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         refreshNotificationSettings()
     }
 
+    /** Replanifie après un changement de permission système (alarmes exactes). */
+    fun rescheduleNotifications() = refreshNotificationSettings()
+
     private fun refreshNotificationSettings() {
         _notificationSettings.value = loadNotificationSettings()
         if (appContext.hasAnyNotificationDay()) {

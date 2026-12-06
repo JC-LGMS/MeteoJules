@@ -5,13 +5,17 @@ package com.meteojules
 import com.meteojules.model.WeatherResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.util.concurrent.TimeUnit
 
 class WeatherRepository {
 
     private val api: WeatherApi = Retrofit.Builder()
         .baseUrl("https://api.open-meteo.com/")
+        // Borne l'appel : dans le receiver, au-delà le processus peut être tué
+        .client(OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build())
         .addConverterFactory(GsonConverterFactory.create())
         .build()
         .create(WeatherApi::class.java)

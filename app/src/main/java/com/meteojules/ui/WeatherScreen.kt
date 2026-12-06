@@ -3,14 +3,17 @@
 package com.meteojules.ui
 
 import android.Manifest.permission
+import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.core.content.ContextCompat
 import android.content.pm.PackageManager
@@ -112,6 +115,14 @@ fun WeatherScreen(viewModel: WeatherViewModel = viewModel()) {
         }
         pendingNotificationDay = null
     }
+
+    // Permission « alarmes exactes » (Android 12+) : refusée par défaut sur Android 14+,
+    // sans elle les notifications partent avec du retard (alarmes inexactes).
+    val exactAlarmLauncher = rememberLauncherForActivityResult(StartActivityForResult()) {
+        viewModel.rescheduleNotifications()
+    }
+    val exactAlarmsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
 
     // Lanceur de demande de permission de géolocalisation
     val requestPermissionLauncher = rememberLauncherForActivityResult(
@@ -446,6 +457,15 @@ fun WeatherScreen(viewModel: WeatherViewModel = viewModel()) {
                 cardOpacity = cardOpacity,
                 currentAdviceImages = adviceImages,
                 notificationSettings = notificationSettings,
+                exactAlarmsAllowed = exactAlarmsAllowed,
+                onRequestExactAlarms = {
+                    exactAlarmLauncher.launch(
+                        Intent(
+                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            Uri.parse("package:" + context.packageName)
+                        )
+                    )
+                },
                 onPickWallpaper = { pickWallpaperLauncher.launch(arrayOf("image/*")) },
                 onClearImage = { viewModel.clearWallpaperImage() },
                 onAdviceImagePick = { category ->
@@ -702,6 +722,7 @@ private fun AppearanceDialog(
     cardOpacity: Int,
     currentAdviceImages: Map<Int, String>,
     notificationSettings: List<DayNotification>,
+    exactAlarmsAllowed: Boolean,
     onPickWallpaper: () -> Unit,
     onClearImage: () -> Unit,
     onAdviceImagePick: (Int) -> Unit,
@@ -712,7 +733,8 @@ private fun AppearanceDialog(
     onCardOpacityChange: (Int) -> Unit,
     onCustomColor: (String) -> Unit,
     onNotificationToggle: (Int, Boolean) -> Unit,
-    onPickNotificationTime: (Int) -> Unit
+    onPickNotificationTime: (Int) -> Unit,
+    onRequestExactAlarms: () -> Unit
 ) {
     // Date de build affichée en pied de dialogue
     val buildDate = remember {
@@ -869,6 +891,14 @@ private fun AppearanceDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (!exactAlarmsAllowed) {
+                    TextButton(onClick = onRequestExactAlarms) {
+                        Text(
+                            text = "⚠️ Autoriser les alarmes exactes (sinon l'heure peut dériver)",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 notificationSettings.forEach { day ->
                     Row(
